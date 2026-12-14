@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>城市空气质量采集与预测分析系统</title>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <!-- ECharts -->
+    <script src="https://unpkg.com/echarts/dist/echarts.min.js"></script>
+    <!-- Element Plus (简化使用) -->
+    <script src="https://unpkg.com/element-plus"></script>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <script src="https://unpkg.com/@element-plus/icons-vue"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif; background: #f0f2f5; color: #333; }
+
+        .app-header {
+            background: linear-gradient(135deg, #1a73e8 0%, #0d47a1 100%);
+            color: white;
+            padding: 16px 32px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+        }
+        .app-header h1 { font-size: 22px; font-weight: 600; }
+        .app-header .subtitle { font-size: 13px; opacity: 0.85; margin-top: 4px; }
+
+        .layout { display: flex; min-height: calc(100vh - 80px); }
+
+        .sidebar {
+            width: 220px;
+            background: #fff;
+            border-right: 1px solid #e8e8e8;
+            padding: 16px 0;
+        }
+        .sidebar .menu-item {
+            padding: 12px 24px;
+            cursor: pointer;
+            font-size: 14px;
+            color: #666;
+            border-left: 3px solid transparent;
+            transition: all 0.2s;
+        }
+        .sidebar .menu-item:hover { background: #f5f7fa; color: #1a73e8; }
+        .sidebar .menu-item.active { background: #e8f0fe; color: #1a73e8; border-left-color: #1a73e8; font-weight: 600; }
+
+        .main-content { flex: 1; padding: 24px; overflow: auto; }
+
+        .stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+        .stat-card {
+            background: #fff;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+        }
+        .stat-card .label { font-size: 13px; color: #888; margin-bottom: 8px; }
+        .stat-card .value { font-size: 28px; font-weight: 600; color: #1a73e8; }
+        .stat-card .desc { font-size: 12px; color: #aaa; margin-top: 4px; }
+
+        .chart-card {
+            background: #fff;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+            margin-bottom: 20px;
+        }
+        .chart-card h3 { font-size: 16px; margin-bottom: 16px; color: #333; border-left: 3px solid #1a73e8; padding-left: 10px; }
+        .chart-container { width: 100%; height: 380px; }
+        .chart-container-sm { width: 100%; height: 280px; }
+
+        .warning-banner {
+            background: #fff7e6;
+            border: 1px solid #ffd591;
+            border-radius: 6px;
+            padding: 12px 16px;
+            margin-bottom: 20px;
+            font-size: 13px;
+            color: #d46b08;
+        }
+
+        .grid-table { width: 100%; border-collapse: collapse; }
+        .grid-table th, .grid-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #f0f0f0; font-size: 13px; }
+        .grid-table th { background: #fafafa; color: #666; font-weight: 600; }
+        .grid-table tr:hover { background: #f9fbff; }
+
+        .model-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        @media (max-width: 900px) { .model-compare { grid-template-columns: 1fr; } }
+
+        .info-section { background: #fff; border-radius: 8px; padding: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 20px; }
+        .info-section h3 { font-size: 16px; margin-bottom: 16px; color: #333; border-left: 3px solid #1a73e8; padding-left: 10px; }
+        .info-item { margin-bottom: 12px; font-size: 14px; line-height: 1.8; }
+        .info-item .key { color: #888; min-width: 100px; display: inline-block; }
+        .info-item .val { color: #333; }
+        .info-item a { color: #1a73e8; text-decoration: none; }
+
+        .pm25-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 500;
+        }
+        .pm25-good { background: #e6f7e6; color: #389e0d; }
+        .pm25-moderate { background: #fffbe6; color: #d48806; }
+        .pm25-bad { background: #fff1f0; color: #cf1322; }
+
+        .loading { text-align: center; padding: 40px; color: #999; }
+    </style>
+</head>
+<body>
+<div id="app">
+    <!-- Header -->
+    <div class="app-header">
+        <h1>🌬️ 城市空气质量采集与预测分析系统</h1>
+        <div class="subtitle">Open-Meteo API 数据采集 · UCI 五城市历史分析 · PM2.5 深度学习预测</div>
+    </div>
+
+    <div class="layout">
+        <!-- Sidebar -->
+        <div class="sidebar">
+            <div class="menu-item" :class="{active: currentPage==='overview'}" @click="currentPage='overview'">📊 综合数据大屏</div>
+            <div class="menu-item" :class="{active: currentPage==='apidata'}" @click="currentPage='apidata'">🗺️ 空气质量模式数据</div>
+            <div class="menu-item" :class="{active: currentPage==='history'}" @click="currentPage='history'">📈 历史数据分析</div>
+            <div class="menu-item" :class="{active: currentPage==='model'}" @click="currentPage='model'">🤖 模型分析</div>
+            <div class="menu-item" :class="{active: currentPage==='system'}" @click="currentPage='system'">📋 系统说明</div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="main-content">
+
+            <!-- Overview -->
+            <div v-if="currentPage==='overview'">
+                <div class="warning-banner">
+                    ⚠️ 数据说明：Open-Meteo CAMS Global 是约 0.4° 的模式格点产品，不是地面站实测值。UCI 数据是 2010-2015 年历史站点数据。两类数据分别处理，模型训练仅使用 UCI 数据。
+                </div>
+
+                <div class="stat-cards" v-if="overview">
+                    <div class="stat-card">
+                        <div class="label">API 有效记录数</div>
+                        <div class="value">{{ overview.api_data?.valid_records || 0 }}</div>
+                        <div class="desc">六种污染物均非空</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">实际格网点数</div>
+                        <div class="value">{{ overview.api_data?.unique_grids || 0 }}</div>
+                        <div class="desc">CAMS Global 格点坐标</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">UCI 五城市数据量</div>
+                        <div class="value">{{ overview.uci_data?.total_rows?.toLocaleString() || 0 }}</div>
+                        <div class="desc">2010-2015 小时数据</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">LSTM 测试集 RMSE</div>
+                        <div class="value" v-if="overview.model?.lstm_model?.test">{{ overview.model.lstm_model.test.rmse.toFixed(2) }}</div>
+                        <div class="desc">对比基准提升 {{ getImprovement() }}%</div>
+                    </div>
+                </div>
+
+                <div class="model-compare">
+                    <div class="chart-card">
+                        <h3>北京 PM2.5 年平均趋势</h3>
+                        <div id="yearlyChart" class="chart-container-sm"></div>
+                    </div>
+                    <div class="chart-card">
+                        <h3>五城市 PM2.5 缺失率对比</h3>
+                        <div id="uciMissingChart" class="chart-container-sm"></div>
+                    </div>
+                </div>
+
+                <div class="chart-card">
+                    <h3>API 各格网点平均 PM2.5 对比</h3>
+                    <div id="gridChart" class="chart-container"></div>
+                </div>
+            </div>
+
+            <!-- API Data -->
+            <div v-if="currentPage==='apidata'">
+                <div class="warning-banner">
+                    ⚠️ 数据性质：以下为 Open-Meteo CAMS Global 模式格点数据，约 0.4°（~45km）分辨率，原生3小时分辨率，API 返回小时序列。不是地面站实测值。
+                </div>
+
+                <div class="stat-cards" v-if="grids.length">
+                    <div class="stat-card">
+                        <div class="label">格网点数量</div>
+                        <div class="value">{{ grids.length }}</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">平均 PM2.5</div>
+                        <div class="value">{{ avgGridPm25.toFixed(1) }}</div>
+                        <div class="desc">μg/m³</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">平均 PM10</div>
+                        <div class="value">{{ avgGridPm10.toFixed(1) }}</div>
+                        <div class="desc">μg/m³</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">数据时间范围</div>
+                        <div class="value" style="font-size:14px;">{{ timeRange }}</div>
+                    </div>
+                </div>
+
+                <div class="chart-card">
+                    <h3>格网点地图视图（圆点大小=平均 PM2.5）</h3>
+                    <div id="mapChart" class="chart-container"></div>
+                </div>
+
+                <div class="chart-card">
+                    <h3>选择格网点查看 PM2.5 时间序列</h3>
+                    <div style="margin-bottom:12px;">
+                        <select v-model="selectedGrid" @change="updateTrendChart" style="padding:6px 12px;border:1px solid #d9d9d9;border-radius:4px;">
+                            <option v-for="g in grids" :key="`${g.latitude},${g.longitude}`" :value="`${g.latitude},${g.longitude}`">
+                                ({{ g.latitude.toFixed(2) }}, {{ g.longitude.toFixed(2) }}) - {{ g.avg_pm2_5 }} μg/m³
+                            </option>
+                        </select>
+                    </div>
+                    <div id="pollutantChart" class="chart-container"></div>
+                </div>
+
+                <div class="chart-card">
+                    <h3>格网点统计表</h3>
+                    <table class="grid-table">
+                        <thead>
+                            <tr>
+                                <th>纬度</th><th>经度</th><th>记录数</th>
+                                <th>平均 PM2.5</th><th>平均 PM10</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="g in grids" :key="`${g.latitude},${g.longitude}`">
+                                <td>{{ g.latitude.toFixed(2) }}</td>
+                                <td>{{ g.longitude.toFixed(2) }}</td>
+                                <td>{{ g.record_count }}</td>
+                                <td>
+                                    <span class="pm25-badge" :class="pm25Level(g.avg_pm2_5)">{{ g.avg_pm2_5 }}</span>
+                                </td>
+                                <td>{{ g.avg_pm10 }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- History Analysis -->
+            <div v-if="currentPage==='history'">
+                <div class="warning-banner">
+                    ℹ️ 历史分析基于 UCI 五城市 PM2.5 数据（2010-2015 年）。北京 PM_US Post 缺失率 4.18%，其余城市缺失率较高。
+                </div>
+
+                <div class="stat-cards" v-if="uciStats">
+                    <div class="stat-card">
+                        <div class="label">五城市总行数</div>
+                        <div class="value">{{ totalUciRows.toLocaleString() }}</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">北京 PM2.5 平均值</div>
+                        <div class="value">{{ uciStats.Beijing?.pm_mean?.toFixed(1) || '-' }}</div>
+                        <div class="desc">μg/m³</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">北京 PM2.5 最大值</div>
+                        <div class="value" style="color:#d46b08;">{{ uciStats.Beijing?.pm_max?.toFixed(0) || '-' }}</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">北京 PM2.5 缺失率</div>
+                        <div class="value">{{ uciStats.Beijing?.pm_missing_rate || 0 }}%</div>
+                    </div>
+                </div>
+
+                <div class="chart-card">
+                    <h3>北京 PM2.5 日均趋势（2010-2015）</h3>
+                    <div id="beijingTrendChart" class="chart-container"></div>
+                </div>
+
+                <div class="model-compare">
+                    <div class="chart-card">
+                        <h3>五城市 PM2.5 缺失率</h3>
+                        <div id="missingChart" class="chart-container-sm"></div>
+                    </div>
+                    <div class="chart-card">
+                        <h3>五城市 PM2.5 均值对比</h3>
+                        <div id="meanChart" class="chart-container-sm"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Model Analysis -->
+            <div v-if="currentPage==='model'">
+                <div class="warning-banner">
+                    🎯 预测任务：北京单站 PM_US Post 下一小时 PM2.5 预测。数据划分：2010-2013 训练 / 2014 验证 / 2015 测试。
+                </div>
+
+                <div class="stat-cards" v-if="modelMetrics">
+                    <div class="stat-card">
+                        <div class="label">LSTM 测试集 MAE</div>
+                        <div class="value">{{ modelMetrics.lstm_model?.test?.mae?.toFixed(2) || '-' }}</div>
+                        <div class="desc">平均绝对误差</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">LSTM 测试集 RMSE</div>
+                        <div class="value">{{ modelMetrics.lstm_model?.test?.rmse?.toFixed(2) || '-' }}</div>
+                        <div class="desc">均方根误差</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">基准测试集 RMSE</div>
+                        <div class="value">{{ modelMetrics.persistence_baseline?.test?.rmse?.toFixed(2) || '-' }}</div>
+                        <div class="desc">Persistence</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">相对基准提升</div>
+                        <div class="value" style="color:#389e0d;">{{ getImprovement() }}%</div>
+                        <div class="desc">RMSE 指标</div>
+                    </div>
+                </div>
+
+                <div class="chart-card">
+                    <h3>模型评价指标对比（MAE / RMSE）</h3>
+                    <div id="modelBarChart" class="chart-container"></div>
+                </div>
+
+                <div class="model-compare">
+                    <div class="chart-card">
+                        <h3>MAE 对比（越低越好）</h3>
+                        <div id="maeChart" class="chart-container-sm"></div>
+                    </div>
+                    <div class="chart-card">
+                        <h3>RMSE 对比（越低越好）</h3>
+                        <div id="rmseChart" class="chart-container-sm"></div>
+                    </div>
+                </div>
+
+                <div class="info-section">
+                    <h3>模型配置详情</h3>
+                    <div v-if="modelMetrics?.config">
+                        <div class="info-item"><span class="key">序列长度：</span><span class="val">{{ modelMetrics.config.seq_len }} 小时</span></div>
+                        <div class="info-item"><span class="key">隐藏层大小：</span><span class="val">{{ modelMetrics.config.hidden_size }}</span></div>
+                        <div class="info-item"><span class="key">LSTM 层数：</span><span class="val">{{ modelMetrics.config.num_layers }}</span></div>
+                        <div class="info-item"><span class="key">训练轮数：</span><span class="val">{{ modelMetrics.config.epochs }}</span></div>
+                        <div class="info-item"><span class="key">批次大小：</span><span class="val">{{ modelMetrics.config.batch_size }}</span></div>
+                        <div class="info-item"><span class="key">特征列：</span><span class="val">{{ modelMetrics.config.feature_cols?.join(', ') }}</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- System Info -->
+            <div v-if="currentPage==='system' && systemInfo">
+                <div class="info-section">
+                    <h3>项目概述</h3>
+                    <div class="info-item"><span class="key">项目名称：</span><span class="val">{{ systemInfo?.project_name }}</span></div>
+                    <div class="info-item"><span class="key">技术路线：</span><span class="val">数据获取 → 数据存储 → 数据处理 → 模型分析 → 服务接口 → 网页展示</span></div>
+                    <div class="info-item"><span class="key">数据边界：</span><span class="val">{{ systemInfo?.data_boundary }}</span></div>
+                </div>
+
+                <div class="info-section">
+                    <h3>数据源 1: Open-Meteo Air Quality API</h3>
+                    <div class="info-item"><span class="key">名称：</span><span class="val">{{ systemInfo?.data_sources?.source1?.name }}</span></div>
+                    <div class="info-item"><span class="key">类型：</span><span class="val">{{ systemInfo?.data_sources?.source1?.type }}</span></div>
+                    <div class="info-item"><span class="key">链接：</span><a :href="systemInfo.data_sources?.source1?.url" target="_blank">{{ systemInfo?.data_sources?.source1?.url }}</a></div>
+                    <div class="info-item"><span class="key">说明：</span><span class="val">{{ systemInfo?.data_sources?.source1?.note }}</span></div>
+                    <div class="info-item"><span class="key">许可：</span><span class="val">{{ systemInfo?.data_sources?.source1?.license }}</span></div>
+                </div>
+
+                <div class="info-section">
+                    <h3>数据源 2: UCI PM2.5 Five Cities</h3>
+                    <div class="info-item"><span class="key">名称：</span><span class="val">{{ systemInfo?.data_sources?.source2?.name }}</span></div>
+                    <div class="info-item"><span class="key">城市：</span><span class="val">{{ systemInfo?.data_sources?.source2?.cities?.join(', ') }}</span></div>
+                    <div class="info-item"><span class="key">时间范围：</span><span class="val">{{ systemInfo?.data_sources?.source2?.time_range }}</span></div>
+                    <div class="info-item"><span class="key">链接：</span><a :href="systemInfo.data_sources?.source2?.url" target="_blank">{{ systemInfo?.data_sources?.source2?.url }}</a></div>
+                    <div class="info-item"><span class="key">许可：</span><span class="val">{{ systemInfo?.data_sources?.source2?.license }}</span></div>
+                </div>
+
+                <div class="info-section">
+                    <h3>实时处理说明</h3>
+                    <div class="info-item"><span class="key">描述：</span><span class="val">{{ systemInfo?.realtime_streaming?.description }}</span></div>
+                    <div class="info-item" style="color:#d46b08;"><span class="key">⚠️ 重要：</span><span class="val">{{ systemInfo?.realtime_streaming?.note }}</span></div>
+                </div>
+
+                <div class="info-section">
+                    <h3>技术栈</h3>
+                    <div class="info-item" v-for="(val, key) in systemInfo.tech_stack" :key="key">
+                        <span class="key">{{ key }}：</span><span class="val">{{ val }}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const { createApp, ref, computed, onMounted, watch, nextTick } = Vue;
+
+const API_BASE = 'http://127.0.0.1:8001';
+
+function api(url) { return fetch(API_BASE + url).then(r => r.json()); }
+
+createApp({
+    setup() {
+        const currentPage = ref('overview');
+        const overview = ref(null);
+        const grids = ref([]);
+        const uciStats = ref({});
+        const modelMetrics = ref(null);
+        const yearlyData = ref([]);
+        const uciMissingData = ref([]);
+        const beijingTrendData = ref([]);
+        const trendData = ref([]);
+        const systemInfo = ref(null);
+        const selectedGrid = ref('');
+
+        // Charts
+        let yearlyChart, uciMissingChart, gridChart, mapChart, pollutantChart;
+        let beijingTrendChart, missingChart, meanChart;
+        let modelBarChart, maeChart, rmseChart;
+
+        const totalUciRows = computed(() => overview.value?.uci_data?.total_rows || 0);
+        const avgGridPm25 = computed(() => grids.value.reduce((a, g) => a + (g.avg_pm2_5 || 0), 0) / Math.max(grids.value.length, 1));
+        const avgGridPm10 = computed(() => grids.value.reduce((a, g) => a + (g.avg_pm10 || 0), 0) / Math.max(grids.value.length, 1));
+        const timeRange = computed(() => {
+            if (!overview.value?.api_data) return '-';
+            return `${overview.value.api_data.time_start?.slice(0, 16)} ~ ${overview.value.api_data.time_end?.slice(0, 16)}`;
+        });
+
+        function getImprovement() {
+            if (!modelMetrics.value) return '-';
+            const b = modelMetrics.value.persistence_baseline?.test?.rmse || 0;
+            const l = modelMetrics.value.lstm_model?.test?.rmse || 0;
+            return b > 0 ? ((b - l) / b * 100).toFixed(1) : '-';
+        }
+
+        function pm25Level(val) {
+            if (val <= 35) return 'pm25-good';
+            if (val <= 75) return 'pm25-moderate';
+            return 'pm25-bad';
+        }
+
+        async function loadAll() {
+            // 每个 API 独立 try/catch，互不影响
+            const apiSafe = async (url) => {
+                try { return await api(url); }
+                catch(e) { console.warn('API 失败:', url, e.message); return null; }
+            };
+            try {
+                const [ov, gr, stats, metrics, info, yearly] = await Promise.all([
+                    apiSafe('/api/overview'),
+                    apiSafe('/api/grids'),
+                    apiSafe('/api/uci-stats'),
+                    apiSafe('/api/model-metrics'),
+                    apiSafe('/api/system/info'),
+                    apiSafe('/api/uci-beijing-yearly'),
+                ]);
+                if (ov) overview.value = ov;
+                if (gr) grids.value = gr;
+                if (stats) uciStats.value = stats;
+                if (metrics) modelMetrics.value = metrics;
+                if (info) systemInfo.value = info;
+                if (yearly) yearlyData.value = yearly;
+
+                // 选择第一个格点
+                if (gr && gr.length) {
+                    selectedGrid.value = `${gr[0].latitude},${gr[0].longitude}`;
+                    loadTrend();
+                }
+
+                nextTick(() => window.renderAllCharts());
+            } catch(e) {
+                console.error('加载数据失败:', e);
+            }
+        }
+
+        async function loadTrend() {
+            if (!selectedGrid.value) return;
+            const [lat, lon] = selectedGrid.value.split(',').map(Number);
+            trendData.value = await api(`/api/api-pollutant-trend?grid_lat=${lat}&grid_lon=${lon}`);
+            nextTick(() => window.renderAllCharts());
+        }
+
+        async function loadBeijingTrend() {
+            beijingTrendData.value = await api('/api/uci-beijing-trend?resample=M');
+            nextTick(() => window.renderAllCharts());
+        }
+
+
+        // 页面切换后重新渲染图表（v-if 销毁→重建 DOM）
+        watch(currentPage, () => {
+            nextTick(() => setTimeout(() => window.renderAllCharts(), 500));
+        });
+
+        // 数据更新后也重新渲染
+        watch([overview, grids, uciStats, modelMetrics, yearlyData], () => {
+            nextTick(() => setTimeout(() => window.renderAllCharts(), 300));
+        });
+
+        // ✅ onMounted 必须在 return 之前！
+        onMounted(() => {
+            loadAll();
+            loadBeijingTrend();
+        });
+
+        return {
+            currentPage, overview, grids, uciStats, modelMetrics,
+            systemInfo, selectedGrid, trendData,
+            totalUciRows, avgGridPm25, avgGridPm10, timeRange,
+            getImprovement, pm25Level, loadAll, loadTrend, loadBeijingTrend,
+
+            // refs
+            yearlyChart: null, uciMissingChart: null, gridChart: null,
+            mapChart: null, pollutantChart: null,
+            beijingTrendChart: null, missingChart: null, meanChart: null,
+            modelBarChart: null, maeChart: null, rmseChart: null,
+
+            updateTrendChart: () => loadTrend(),
+        };
+    }
+}).mount('#app');
+</script>
+
+<script>
+// 简化：使用全局变量避免复杂 Vue 3 chart ref 绑定问题
+// 直接在页面加载完成后用原生 JS 渲染所有图表
+// 全局图表状态（避免每次 fetch）
+window._chart_cache = { data: null, fetching: false };
+
+// 预加载数据：页面首次加载时调用一次
+window._preloadChartData = async function() {
+    if (window._chart_cache.fetching || window._chart_cache.data) return;
+    window._chart_cache.fetching = true;
+    const API = 'http://127.0.0.1:8001';
+    try {
+        const [overview, grids, uciStats, metrics, yearly, bjTrend] = await Promise.all([
+            fetch(API + '/api/overview').then(r => r.json()).catch(() => null),
+            fetch(API + '/api/grids').then(r => r.json()).catch(() => []),
+            fetch(API + '/api/uci-stats').then(r => r.json()).catch(() => {}),
+            fetch(API + '/api/model-metrics').then(r => r.json()).catch(() => null),
+            fetch(API + '/api/uci-beijing-yearly').then(r => r.json()).catch(() => []),
+            fetch(API + '/api/uci-beijing-trend?resample=M').then(r => r.json()).catch(() => []),
+        ]);
+        // 再用第一个 grid 拉 trend
+        let trend = [];
+        if (grids && grids.length) {
+            trend = await fetch(`${API}/api/api-pollutant-trend?grid_lat=${grids[0].latitude}&grid_lon=${grids[0].longitude}`).then(r => r.json()).catch(() => []);
+        }
+        window._chart_cache.data = { overview, grids, uciStats, metrics, yearly, bjTrend, trend };
+    } finally {
+        window._chart_cache.fetching = false;
+    }
+};
+
+// 统一 dispose + init
+window._echarts_instances = {};
+function safeInit(id) {
+    const el = document.getElementById(id);
+    if (!el) return null;
+    if (window._echarts_instances[id]) {
+        try { window._echarts_instances[id].dispose(); } catch(e) {}
+    }
+    const inst = echarts.init(el);
+    window._echarts_instances[id] = inst;
+    return inst;
+}
+
+window.renderAllCharts = async function() {
+    // 等数据就绪
+    if (!window._chart_cache.data) {
+        await window._preloadChartData();
+    }
+    if (!window._chart_cache.data) return;
+
+    const { overview, grids, uciStats, metrics, yearly, bjTrend, trend } = window._chart_cache.data;
+    window.renderAllCharts._impl({ overview, grids, uciStats, metrics, yearly, bjTrend, trend });
+};
+
+// 保留给 DOMContentLoaded 调用（首次预加载 + 渲染）
+document.addEventListener('DOMContentLoaded', async () => {
+    await window._preloadChartData();
+    setTimeout(() => window.renderAllCharts(), 500);
+});
+
+
+// =========== 图表渲染实现 ===========
+window.renderAllCharts._impl = async function({ overview, grids, uciStats, metrics, yearly, bjTrend, trend }) {
+    const API = 'http://127.0.0.1:8001';
+
+    // 1. Yearly chart
+    const yearlyEl = document.getElementById('yearlyChart');
+    if (yearlyEl && yearly.length) {
+        echarts.init(yearlyEl).setOption({
+            tooltip: { trigger: 'axis' },
+            xAxis: { type: 'category', data: yearly.map(d => d.year), name: '年份' },
+            yAxis: { type: 'value', name: 'PM2.5 (μg/m³)' },
+            series: [
+                { name: '平均', type: 'line', data: yearly.map(d => d.mean), smooth: true, itemStyle: { color: '#1a73e8' } },
+                { name: '最大', type: 'line', data: yearly.map(d => d.max), itemStyle: { color: '#d46b08' } },
+                { name: '最小', type: 'line', data: yearly.map(d => d.min), itemStyle: { color: '#389e0d' } },
+            ],
+        });
+    }
+
+    // 2. UCI Missing Rate chart
+    const missingCities = Object.keys(uciStats);
+    const missingRates = missingCities.map(c => uciStats[c]?.pm_missing_rate || 0);
+    const uciMissingEl = document.getElementById('uciMissingChart') || document.getElementById('missingChart');
+    if (uciMissingEl && missingCities.length) {
+        echarts.init(uciMissingEl).setOption({
+            tooltip: { trigger: 'axis' },
+            xAxis: { type: 'category', data: missingCities },
+            yAxis: { type: 'value', name: '缺失率 (%)' },
+            series: [{
+                type: 'bar', data: missingRates,
+                itemStyle: { color: function(p) { return p.value > 30 ? '#cf1322' : '#1a73e8'; } },
+            }],
+        });
+    }
+
+    // 3. Grid chart
+    const gridEl = document.getElementById('gridChart');
+    if (gridEl && grids.length) {
+        echarts.init(gridEl).setOption({
+            tooltip: { trigger: 'axis' },
+            xAxis: { type: 'category', data: grids.map(g => `${g.latitude.toFixed(1)},${g.longitude.toFixed(1)}`), axisLabel: { rotate: 45 } },
+            yAxis: { type: 'value', name: 'PM2.5 (μg/m³)' },
+            series: [{ type: 'bar', data: grids.map(g => g.avg_pm2_5), itemStyle: { color: '#1a73e8' } }],
+        });
+    }
+
+    // 4. Map (scatter on lon/lat)
+    const mapEl = document.getElementById('mapChart');
+    if (mapEl && grids.length) {
+        echarts.init(mapEl).setOption({
+            tooltip: {
+                trigger: 'item',
+                formatter: p => `(${p.value[0]}, ${p.value[1]})<br/>PM2.5: ${p.value[2]} μg/m³<br/>记录数: ${p.value[3]}`,
+            },
+            xAxis: { type: 'value', name: '经度', min: 114.5, max: 117 },
+            yAxis: { type: 'value', name: '纬度', min: 38.5, max: 41.5 },
+            series: [{
+                type: 'scatter', data: grids.map(g => [g.longitude, g.latitude, g.avg_pm2_5, g.record_count]),
+                symbolSize: v => Math.max(v[2] / 5, 8),
+                itemStyle: {
+                    color: p => p.value[2] > 100 ? '#cf1322' : p.value[2] > 50 ? '#faad14' : '#52c41a',
+                    opacity: 0.7, borderColor: '#fff', borderWidth: 1,
+                },
+            }],
+        });
+    }
+
+    // 5. Pollutant trend (用预加载的 trend 缓存)
+    const pollutantEl = document.getElementById('pollutantChart');
+    if (pollutantEl && trend && trend.length) {
+        echarts.init(pollutantEl).setOption({
+            tooltip: { trigger: 'axis' },
+            legend: { data: ['PM2.5', 'PM10', 'O3'] },
+            xAxis: { type: 'category', data: trend.map(t => t.time.slice(5)), axisLabel: { rotate: 45 } },
+            yAxis: { type: 'value', name: 'μg/m³' },
+            series: [
+                { name: 'PM2.5', type: 'line', data: trend.map(t => t.pm2_5), smooth: true, itemStyle: { color: '#1a73e8' } },
+                { name: 'PM10', type: 'line', data: trend.map(t => t.pm10), smooth: true, itemStyle: { color: '#d46b08' } },
+                { name: 'O3', type: 'line', data: trend.map(t => t.ozone), smooth: true, itemStyle: { color: '#389e0d' } },
+            ],
+        });
+    }
+
+    // 6. Beijing trend (monthly)
+    const bjTrendEl = document.getElementById('beijingTrendChart');
+    if (bjTrendEl) {
+        const monthly = await fetch(API + '/api/uci-beijing-trend?resample=M').then(r => r.json()).catch(() => []);
+        if (monthly.length) {
+            echarts.init(bjTrendEl).setOption({
+                tooltip: { trigger: 'axis' },
+                dataZoom: [{ type: 'inside' }, { type: 'slider', height: 20 }],
+                xAxis: { type: 'category', data: monthly.map(m => m.time.slice(0, 7)), axisLabel: { rotate: 45 } },
+                yAxis: { type: 'value', name: 'PM2.5 月均值 (μg/m³)' },
+                series: [{
+                    type: 'line', data: monthly.map(m => m.pm2_5), smooth: true,
+                    itemStyle: { color: '#1a73e8' }, areaStyle: { opacity: 0.2 },
+                }],
+            });
+        }
+    }
+
+    // 7. Mean compare
+    const meanEl = document.getElementById('meanChart');
+    if (meanEl && missingCities.length) {
+        echarts.init(meanEl).setOption({
+            tooltip: { trigger: 'axis' },
+            xAxis: { type: 'category', data: missingCities },
+            yAxis: { type: 'value', name: 'PM2.5 均值 (μg/m³)' },
+            series: [{
+                type: 'bar', data: missingCities.map(c => uciStats[c]?.pm_mean || 0),
+                itemStyle: { color: '#1a73e8' },
+            }],
+        });
+    }
+
+    // 8. Model bar chart
+    const modelEl = document.getElementById('modelBarChart');
+    if (modelEl && metrics?.persistence_baseline) {
+        const splits = ['train', 'valid', 'test'];
+        echarts.init(modelEl).setOption({
+            tooltip: { trigger: 'axis' },
+            legend: { data: ['Persistence MAE', 'LSTM MAE', 'Persistence RMSE', 'LSTM RMSE'] },
+            xAxis: { type: 'category', data: splits.map(s => s.toUpperCase()) },
+            yAxis: { type: 'value', name: '误差' },
+            series: [
+                { name: 'Persistence MAE', type: 'bar', data: splits.map(s => metrics.persistence_baseline[s]?.mae?.toFixed(2) || 0) },
+                { name: 'LSTM MAE', type: 'bar', data: splits.map(s => metrics.lstm_model?.[s]?.mae?.toFixed(2) || 0) },
+                { name: 'Persistence RMSE', type: 'line', data: splits.map(s => metrics.persistence_baseline[s]?.rmse?.toFixed(2) || 0), smooth: true },
+                { name: 'LSTM RMSE', type: 'line', data: splits.map(s => metrics.lstm_model?.[s]?.rmse?.toFixed(2) || 0), smooth: true },
+            ],
+        });
+    }
+
+    // 9. MAE chart
+    const maeEl = document.getElementById('maeChart');
+    if (maeEl && metrics) {
+        const splits = ['train', 'valid', 'test'];
+        echarts.init(maeEl).setOption({
+            tooltip: { trigger: 'axis' },
+            legend: { data: ['Persistence', 'LSTM'] },
+            xAxis: { type: 'category', data: splits.map(s => s.toUpperCase()) },
+            yAxis: { type: 'value', name: 'MAE' },
+            series: [
+                { name: 'Persistence', type: 'bar', data: splits.map(s => metrics.persistence_baseline?.[s]?.mae?.toFixed(2) || 0), itemStyle: { color: '#d46b08' } },
+                { name: 'LSTM', type: 'bar', data: splits.map(s => metrics.lstm_model?.[s]?.mae?.toFixed(2) || 0), itemStyle: { color: '#1a73e8' } },
+            ],
+        });
+    }
+
+    // 10. RMSE chart
+    const rmseEl = document.getElementById('rmseChart');
+    if (rmseEl && metrics) {
+        const splits = ['train', 'valid', 'test'];
+        echarts.init(rmseEl).setOption({
+            tooltip: { trigger: 'axis' },
+            legend: { data: ['Persistence', 'LSTM'] },
+            xAxis: { type: 'category', data: splits.map(s => s.toUpperCase()) },
+            yAxis: { type: 'value', name: 'RMSE' },
+            series: [
+                { name: 'Persistence', type: 'bar', data: splits.map(s => metrics.persistence_baseline?.[s]?.rmse?.toFixed(2) || 0), itemStyle: { color: '#d46b08' } },
+                { name: 'LSTM', type: 'bar', data: splits.map(s => metrics.lstm_model?.[s]?.rmse?.toFixed(2) || 0), itemStyle: { color: '#1a73e8' } },
+            ],
+        });
+};
+}
+</script>
+</body>
+</html>

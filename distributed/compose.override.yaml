@@ -1,0 +1,138 @@
+# Distributed HDFS override: 1 NameNode + 3 DataNodes
+# 使用方式：docker compose -f E:/实训/bigdata-lab/compose.yaml -f distributed/compose.override.yaml up -d
+# 说明：保留 base 的 datanode（也 override 成分布式 conf）+ 新增 datanode1/datanode2
+#      → 一主三从（比原设计的一主两从更健壮），replication=2
+name: bdprac-distributed
+
+services:
+  # ===== 覆盖 namenode：用 bdprac-runtime 镜像 + 分布式 conf =====
+  namenode:
+    image: bdprac-runtime:3.5.5-host3
+    user: "0:0"
+    hostname: namenode
+    entrypoint: ["/bin/bash", "/lab/docker/hdfs.sh", "namenode"]
+    environment:
+      HADOOP_CONF_DIR: /distributed-conf
+      HADOOP_HEAPSIZE_MAX: "512"
+    volumes:
+      - E:/实训/air-quality-project/distributed:/distributed-conf:ro
+      - E:/实训/bigdata-lab:/lab:ro
+      - namenode:/data/name
+
+  # ===== 覆盖 base 的 datanode：也用分布式 conf + runtime 镜像 =====
+  datanode:
+    image: bdprac-runtime:3.5.5-host3
+    user: "0:0"
+    hostname: datanode
+    entrypoint: ["/bin/bash", "/lab/docker/hdfs.sh", "datanode"]
+    environment:
+      HADOOP_CONF_DIR: /distributed-conf
+      HADOOP_HEAPSIZE_MAX: "512"
+    volumes:
+      - E:/实训/air-quality-project/distributed:/distributed-conf:ro
+      - E:/实训/bigdata-lab:/lab:ro
+      - datanode:/data/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/hadoop/bin/hdfs dfsadmin -report 2>/dev/null | grep -q 'Live datanodes'"]
+      interval: 10s
+      timeout: 8s
+      retries: 30
+      start_period: 25s
+
+  # ===== 新增 datanode2（第二个从节点）=====
+  datanode1:
+    image: bdprac-runtime:3.5.5-host3
+    init: true
+    user: "0:0"
+    hostname: datanode1
+    container_name: bdprac-datanode1-1
+    entrypoint: ["/bin/bash", "/lab/docker/hdfs.sh", "datanode"]
+    environment:
+      HADOOP_CONF_DIR: /distributed-conf
+      HADOOP_HEAPSIZE_MAX: "512"
+    volumes:
+      - E:/实训/air-quality-project/distributed:/distributed-conf:ro
+      - E:/实训/bigdata-lab:/lab:ro
+      - datanode1:/data/data
+    depends_on:
+      namenode:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/hadoop/bin/hdfs dfsadmin -report 2>/dev/null | grep -q 'Live datanodes'"]
+      interval: 10s
+      timeout: 8s
+      retries: 30
+      start_period: 25s
+    mem_limit: 1g
+    cpus: 1
+
+  # ===== 新增 datanode3（第三个从节点）=====
+  datanode2:
+    image: bdprac-runtime:3.5.5-host3
+    init: true
+    user: "0:0"
+    hostname: datanode2
+    container_name: bdprac-datanode2-1
+    entrypoint: ["/bin/bash", "/lab/docker/hdfs.sh", "datanode"]
+    environment:
+      HADOOP_CONF_DIR: /distributed-conf
+      HADOOP_HEAPSIZE_MAX: "512"
+    volumes:
+      - E:/实训/air-quality-project/distributed:/distributed-conf:ro
+      - E:/实训/bigdata-lab:/lab:ro
+      - datanode2:/data/data
+    depends_on:
+      namenode:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/hadoop/bin/hdfs dfsadmin -report 2>/dev/null | grep -q 'Live datanodes'"]
+      interval: 10s
+      timeout: 8s
+      retries: 30
+      start_period: 25s
+    mem_limit: 1g
+    cpus: 1
+
+  # ===== 覆盖 workspace：使用分布式 conf + 所有 datanode 就绪 =====
+  workspace:
+    environment:
+      HADOOP_CONF_DIR: /distributed-conf
+      MYSQL_HOST: mysql
+      MYSQL_DATABASE: practicum
+      MYSQL_USER: student
+      MYSQL_PASSWORD: lab_student_only_2026
+      PYTHONIOENCODING: utf-8
+      SPARK_LOCAL_IP: 127.0.0.1
+    volumes:
+      - E:/实训/air-quality-project/distributed:/distributed-conf:ro
+      - E:/实训/bigdata-lab:/lab:ro
+      - checkpoints:/checkpoints
+    # depends_on 深度 merge 会保留 base 的 mysql 和 datanode，再加 datanode1/datanode2
+    # → 最终：mysql + datanode + datanode1 + datanode2 全 healthy 后 workspace 才启
+    depends_on:
+      datanode1:
+        condition: service_healthy
+      datanode2:
+        condition: service_healthy
+
+# ===== 卷定义 =====
+# 新的分布式从节点卷 + 复用旧卷（保留 MySQL/UCI + Kafka topic）
+volumes:
+  datanode1:
+  datanode2:
+  # 以下四个直接引用旧卷
+  namenode:
+    external: true
+    name: bdprac-20261206_namenode
+  datanode:
+    external: true
+    name: bdprac-20261206_datanode
+  mysql:
+    external: true
+    name: bdprac-20261206_mysql
+  kafka:
+    external: true
+    name: bdprac-20261206_kafka
+  checkpoints:
+    external: true
+    name: bdprac-20261206_checkpoints

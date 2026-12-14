@@ -1,0 +1,51 @@
+{
+  "persistence_baseline": {
+    "train": {
+      "mae": 13.121468068299205,
+      "rmse": 24.77243821435748
+    },
+    "valid": {
+      "mae": 11.925689775098538,
+      "rmse": 22.061001888231264
+    },
+    "test": {
+      "mae": 10.62962531999069,
+      "rmse": 21.268622827191344
+    }
+  },
+  "lstm_model": {
+    "train": {
+      "mae": 12.352560043334961,
+      "rmse": 22.35654067993164
+    },
+    "valid": {
+      "mae": 11.635104179382324,
+      "rmse": 20.836179733276367
+    },
+    "test": {
+      "mae": 10.607004165649414,
+      "rmse": 20.203054428100586
+    }
+  },
+  "config": {
+    "seq_len": 24,
+    "batch_size": 128,
+    "epochs": 50,
+    "hidden_size": 64,
+    "num_layers": 2,
+    "feature_cols": [
+      "PM_US Post",
+      "DEWP",
+      "HUMI",
+      "PRES",
+      "TEMP",
+      "Iws",
+      "precipitation",
+      "hour_sin",
+      "hour_cos",
+      "month_sin",
+      "month_cos"
+    ]
+  },
+  "timestamp": "20261207_103907"
+}

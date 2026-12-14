@@ -1,0 +1,61 @@
+# ============================================================
+# 城市空气质量采集与预测分析 — .gitignore
+# ============================================================
+
+# ---- 原始数据（大文件，单独存）----
+data/raw/*.csv
+data/raw/*.json
+data/raw/*.zip
+data/logs/
+
+# ---- 训练好的模型（二进制大文件）----
+model/artifacts/*.pt
+model/artifacts/*.pth
+model/artifacts/*.h5
+model/artifacts/*.pkl
+model/artifacts/*.joblib
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+*.egg
+
+# ---- 虚拟环境 ----
+venv/
+.venv/
+env/
+.env
+
+# ---- Jupyter ----
+.ipynb_checkpoints/
+./*.ipynb_checkpoints
+
+# ---- IDE ----
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- Node 前端 ----
+node_modules/
+*.log
+
+# ---- 分布式配置临时文件（Docker 卷路径）----
+distributed/*.log
+_check_*.ps1
+_fix_*.py
+
+# ---- secrets ----
+*.key
+*.pem
+.secrets

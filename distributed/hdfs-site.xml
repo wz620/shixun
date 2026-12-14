@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<configuration>
+  <!-- 一主两从分布式集群：副本因子 = 2 -->
+  <property><name>dfs.replication</name><value>2</value></property>
+  <property><name>dfs.namenode.name.dir</name><value>file:///data/name</value></property>
+  <property><name>dfs.datanode.data.dir</name><value>file:///data/data</value></property>
+  <property><name>dfs.namenode.rpc-address</name><value>namenode:9000</value></property>
+  <property><name>dfs.namenode.http-address</name><value>0.0.0.0:9870</value></property>
+  <!-- 关键：去掉 dfs.datanode.hostname 硬编码，让每个 datanode 用自己的容器 hostname -->
+  <property><name>dfs.client.use.datanode.hostname</name><value>true</value></property>
+  <property><name>dfs.datanode.use.datanode.hostname</name><value>true</value></property>
+  <property><name>dfs.permissions.enabled</name><value>false</value></property>
+  <property><name>dfs.namenode.safemode.extension</name><value>0</value></property>
+  <!-- 多 datanode 时放宽心跳容忍 -->
+  <property><name>dfs.namenode.heartbeat.recheck-interval</name><value>300000</value></property>
+  <property><name>dfs.heartbeat.interval</name><value>3</value></property>
+</configuration>
